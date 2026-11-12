@@ -65,7 +65,6 @@ from superset.translations.utils import get_language_pack
 from superset.utils import core as utils, json
 from superset.utils.filters import get_dataset_access_filters
 from superset.views.error_handling import json_error_response
-from flask_login import current_user
 
 from .utils import bootstrap_user_data
 
@@ -457,11 +456,15 @@ class DatasourceFilter(BaseFilter):
                 allowed_dataset_ids.append(ds_id)
 
         # Get datasets owned by the current user
-        # owner_id is stored in SqlaTable.owners (relationship table)
+        # owner_id is stored in SqlaTable.owners (relationship table).
+        # get_user_id() reads g.user, which is also set for API calls authenticated
+        # with a bearer token; flask_login's current_user is anonymous for those,
+        # so `current_user.id` raised AttributeError (e.g. on {{ dataset(id) }} in
+        # SQL Lab through the API).
         owned_ids_subquery = (
             db.session.query(models.SqlaTable.id)
             .join(models.SqlaTable.owners)
-            .filter(security_manager.user_model.id == current_user.id)
+            .filter(security_manager.user_model.id == utils.get_user_id())
         )
 
         # Combine: role-datasets + user-owned datasets

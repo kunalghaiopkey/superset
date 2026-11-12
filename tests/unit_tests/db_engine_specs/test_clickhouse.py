@@ -282,3 +282,20 @@ def test_get_schema_from_engine_params(
         spec.get_schema_from_engine_params(make_url(sqlalchemy_uri), connect_args)
         == expected
     )
+
+
+def test_get_default_schema_for_query_uses_uri_database() -> None:
+    """
+    Unqualified table names are checked in the URI's database, as for MySQL.
+    """
+    from superset.db_engine_specs.clickhouse import ClickHouseConnectEngineSpec
+
+    database = Mock()
+    database.sqlalchemy_uri = "clickhousedb://user:pass@ch:8123/myqlm"
+    database.get_extra.return_value = {}
+    query = Mock(schema="ignored", catalog=None)
+
+    assert (
+        ClickHouseConnectEngineSpec.get_default_schema_for_query(database, query)
+        == "myqlm"
+    )
