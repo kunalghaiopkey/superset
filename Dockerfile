@@ -166,12 +166,18 @@ RUN mkdir -p \
       requirements \
     && touch superset/static/version_info.json
 
-# Install Playwright and optionally setup headless browsers
+# Install Playwright and optionally setup headless browsers.
+# Pinned: an unpinned install takes whatever is newest on the day of the build,
+# and Playwright 1.65's bundled Node needs libatomic.so.1, which this slim image
+# lacks, so `playwright install-deps` itself failed (exit 127) and the image
+# could not be built. libatomic1 is installed first for the same reason.
 ARG INCLUDE_CHROMIUM="true"
 ARG INCLUDE_FIREFOX="false"
+ARG PLAYWRIGHT_VERSION="1.65.2"
 RUN --mount=type=cache,target=${SUPERSET_HOME}/.cache/uv \
     if [ "$INCLUDE_CHROMIUM" = "true" ] || [ "$INCLUDE_FIREFOX" = "true" ]; then \
-        uv pip install playwright && \
+        /app/docker/apt-install.sh libatomic1 && \
+        uv pip install "playwright==${PLAYWRIGHT_VERSION}" && \
         playwright install-deps && \
         if [ "$INCLUDE_CHROMIUM" = "true" ]; then playwright install chromium; fi && \
         if [ "$INCLUDE_FIREFOX" = "true" ]; then playwright install firefox; fi; \
