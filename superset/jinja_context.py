@@ -867,7 +867,35 @@ def dataset_macro(
     }
     sqla_query = dataset.get_query_str_extended(query_obj, mutate=False)
     sql = sqla_query.sql
+    labels = [*columns, *(metrics if include_metrics else [])]
+    if renamed := _restore_labels(dataset.database, labels):
+        sql = f"SELECT {renamed}\nFROM (\n{sql}\n) AS _dataset_{dataset_id}"
     return f"(\n{sql}\n) AS dataset_{dataset_id}"
+
+
+def _restore_labels(database: Any, labels: list[str]) -> str | None:
+    """
+    The select list that gives a dataset's columns back their own names, or None when
+    the engine keeps them as they are.
+
+    Some engines alias every column of a generated query with a changed label
+    (ClickHouse appends an md5 suffix, ``P_ID`` becomes ``P_ID_89b7d2``, so an alias
+    can't shadow its source column). A chart maps those labels back; a ``dataset()``
+    in SQL Lab would hand them to the person, who would then have to join on them.
+    """
+    spec = database.db_engine_spec
+    quote = database.get_dialect().identifier_preparer.quote
+    pairs = [(str(spec.make_label_compatible(label)), label) for label in labels]
+    if all(mutated == label for mutated, label in pairs):
+        return None
+    # A label too long for the engine stays truncated: its own name would be refused.
+    limit = spec.max_column_name_length
+    return ", ".join(
+        quote(mutated)
+        if mutated == label or (limit and len(label) > limit)
+        else f"{quote(mutated)} AS {quote(label)}"
+        for mutated, label in pairs
+    )
 
 
 def get_dataset_id_from_context(metric_key: str) -> int:

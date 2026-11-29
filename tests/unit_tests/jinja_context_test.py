@@ -535,6 +535,50 @@ FROM my_schema.old_dataset GROUP BY ds
     assert str(excinfo.value) == "Dataset 1 not found!"
 
 
+def test_dataset_macro_restores_mutated_labels(mocker: MockerFixture) -> None:
+    """
+    Test ``dataset_macro`` on an engine that changes labels (ClickHouse appends an md5
+    suffix): the columns come back under their own names, so two datasets can be
+    joined on them.
+    """
+    from superset.db_engine_specs.clickhouse import ClickHouseConnectEngineSpec
+    from superset.db_engine_specs.sqlite import SqliteEngineSpec
+
+    mocker.patch.object(
+        SqliteEngineSpec,
+        "_mutate_label",
+        staticmethod(ClickHouseConnectEngineSpec._mutate_label),
+    )
+    mocker.patch(
+        "superset.connectors.sqla.models.security_manager.get_guest_rls_filters",
+        return_value=[],
+    )
+    dataset = SqlaTable(
+        table_name="bi_artifacts",
+        columns=[
+            TableColumn(column_name="pkey", type="INTEGER"),
+            TableColumn(column_name="P_ID", type="VARCHAR"),
+        ],
+        metrics=[SqlMetric(metric_name="cnt", expression="COUNT(*)")],
+        database=Database(database_name="my_database", sqlalchemy_uri="sqlite://"),
+        schema="qaprod",
+        sql=None,
+    )
+    DatasetDAO = mocker.patch("superset.daos.dataset.DatasetDAO")  # noqa: N806
+    DatasetDAO.find_by_id.return_value = dataset
+
+    sql = dataset_macro(1938)
+    assert sql.startswith(
+        '(\nSELECT pkey_326c06 AS pkey, "P_ID_89b7d2" AS "P_ID"\nFROM (\n'
+    )
+    assert "AS pkey_326c06" in sql
+    assert sql.endswith("\n) AS _dataset_1938\n) AS dataset_1938")
+
+    assert dataset_macro(1938, include_metrics=True, columns=["pkey"]).startswith(
+        "(\nSELECT pkey_326c06 AS pkey, cnt_2817f7 AS cnt\nFROM (\n"
+    )
+
+
 def test_dataset_macro_mutator_with_comments(mocker: MockerFixture) -> None:
     """
     Test ``dataset_macro`` when the mutator adds comment.
